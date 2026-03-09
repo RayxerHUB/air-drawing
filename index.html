@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Air Drawing System - Prototype</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: linear-gradient(135deg, #0a0a0a 0%, #1a1a1a 100%);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+        }
+        .container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+        #video-container {
+            position: relative;
+            width: 90%;
+            max-width: 1280px;
+            aspect-ratio: 16/9;
+            background: #000;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+        }
+        #video {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+        #canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            transform: scaleX(-1);
+        }
+        .controls {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 15px;
+            background: rgba(0,0,0,0.7);
+            backdrop-filter: blur(10px);
+            padding: 15px 25px;
+            border-radius: 50px;
+            z-index: 100;
+        }
+        .btn {
+            background: rgba(255,255,255,0.1);
+            border: 1px solid rgba(255,255,255,0.2);
+            color: white;
+            padding: 12px 24px;
+            border-radius: 30px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .btn:hover {
+            background: rgba(255,255,255,0.2);
+            transform: translateY(-2px);
+        }
+        .btn.active {
+            background: #00ff88;
+            color: #000;
+            border-color: #00ff88;
+        }
+        .status-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(0,0,0,0.7);
+            backdrop-filter: blur(10px);
+            padding: 15px;
+            border-radius: 10px;
+            color: white;
+            font-size: 14px;
+            z-index: 100;
+            min-width: 200px;
+        }
+        .status-item {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 8px;
+        }
+        .status-value {
+            color: #00ff88;
+            font-weight: bold;
+        }
+        .loading-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.9);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            transition: opacity 0.5s;
+        }
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 5px solid rgba(255,255,255,0.1);
+            border-top: 5px solid #00ff88;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .color-picker {
+            display: flex;
+            gap: 8px;
+            margin-top: 10px;
+        }
+        .color-option {
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            cursor: pointer;
+            border: 2px solid transparent;
+            transition: transform 0.2s;
+        }
+        .color-option:hover {
+            transform: scale(1.2);
+        }
+        .color-option.active {
+            border-color: white;
+        }
+        .brush-size {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 10px;
+        }
+        input[type="range"] {
+            width: 100px;
+            accent-color: #00ff88;
+        }
+        .hand-indicator {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            border: 2px solid #00ff88;
+            border-radius: 50%;
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            z-index: 50;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Loading Overlay -->
+        <div id="loading" class="loading-overlay">
+            <div class="spinner"></div>
+            <p class="mt-4 text-white text-lg">Loading MediaPipe Hands...</p>
+            <p class="text-gray-400 text-sm mt-2">Please allow camera access</p>
+        </div>
+
+        <!-- Video & Canvas Container -->
+        <div id="video-container">
+            <video id="video" autoplay playsinline></video>
+            <canvas id="canvas"></canvas>
+            <div id="hand-indicator" class="hand-indicator"></div>
+        </div>
+
+        <!-- Status Panel -->
+        <div class="status-panel">
+            <h3 class="text-lg font-bold mb-3 border-b border-gray-700 pb-2">SYSTEM STATUS</h3>
+            <div class="status-item">
+                <span>Hand Detection:</span>
+                <span id="detection-status" class="status-value">OFF</span>
+            </div>
+            <div class="status-item">
+                <span>Drawing Mode:</span>
+                <span id="drawing-status" class="status-value">STOPPED</span>
+            </div>
+            <div class="status-item">
+                <span>FPS:</span>
+                <span id="fps-counter" class="status-value">0</span>
+            </div>
+            <div class="status-item">
+                <span>Brush Size:</span>
+                <span id="brush-size-value" class="status-value">5px</span>
+            </div>
+            <div class="status-item">
+                <span>Color:</span>
+                <div id="current-color" class="w-6 h-6 rounded-full border-2 border-white inline-block" style="background: #00ff88;"></div>
+            </div>
+        </div>
+
+        <!-- Controls -->
+        <div class="controls">
+            <button id="toggle-drawing" class="btn">
+                <i class="fas fa-paint-brush"></i> Start Drawing
+            </button>
+            <button id="clear-canvas" class="btn">
+                <i class="fas fa-trash"></i> Clear
+            </button>
+            <button id="fullscreen" class="btn">
+                <i class="fas fa-expand"></i> Fullscreen
+            </button>
+            <div class="flex items-center gap-2 ml-4 border-l border-gray-600 pl-4">
+                <span class="text-sm">Brush:</span>
+                <div class="color-picker" id="color-picker">
+                    <!-- Colors will be injected by JS -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MediaPipe Dependencies -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <script>
+        // ========================================
+        // AIR DRAWING SYSTEM CORE
+        // ========================================
+        
+        // DOM Elements
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const loadingOverlay = document.getElementById('loading');
+        const toggleBtn = document.getElementById('toggle-drawing');
+        const clearBtn = document.getElementById('clear-canvas');
+        const fullscreenBtn = document.getElementById('fullscreen');
+        const detectionStatus = document.getElementById('detection-status');
+        const drawingStatus = document.getElementById('drawing-status');
+        const fpsCounter = document.getElementById('fps-counter');
+        const brushSizeValue = document.getElementById('brush-size-value');
+        const currentColorDiv = document.getElementById('current-color');
+        const colorPicker = document.getElementById('color-picker');
+        const handIndicator = document.getElementById('hand-indicator');
+
+        // State Variables
+        let isDrawing = false;
+        let lastX = null;
+        let lastY = null;
+        let handDetected = false;
+        let brushSize = 5;
+        let brushColor = '#00ff88';
+        let frameCount = 0;
+        let lastTime = performance.now();
+        let fps = 0;
+
+        // Brush Colors
+        const colors = [
+            '#00ff88', '#ff0088', '#0088ff', '#ffaa00', 
+            '#aa00ff', '#ff5500', '#00ffaa', '#ff00ff'
+        ];
+
+        // Initialize Color Picker
+        colors.forEach((color, index) => {
+            const colorOption = document.createElement('div');
+            colorOption.className = `color-option ${index === 0 ? 'active' : ''}`;
+            colorOption.style.background = color;
+            colorOption.addEventListener('click', () => {
+                document.querySelectorAll('.color-option').forEach(opt => opt.classList.remove('active'));
+                colorOption.classList.add('active');
+                brushColor = color;
+                currentColorDiv.style.background = color;
+            });
+            colorPicker.appendChild(colorOption);
+        });
+
+        // Set Canvas Resolution
+        function resizeCanvas() {
+            const container = document.getElementById('video-container');
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+        }
+
+        // Initialize
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // MediaPipe Hands Setup
+        const hands = new Hands({
+            locateFile: (file) => {
+                return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+            }
+        });
+
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.7,
+            minTrackingConfidence: 0.5
+        });
+
+        hands.onResults(onResults);
+
+        // Drawing Functions
+        function drawLine(x1, y1, x2, y2) {
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.strokeStyle = brushColor;
+            ctx.lineWidth = brushSize;
+            ctx.stroke();
+            
+            // Add glow effect
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = brushColor;
+            ctx.stroke();
+            ctx.shadowBlur = 0;
+        }
+
+        function drawDot(x, y) {
+            ctx.beginPath();
+            ctx.arc(x, y, brushSize/2, 0, 2 * Math.PI);
+            ctx.fillStyle = brushColor;
+            ctx.fill();
+        }
+
+        // Hand Detection Results Handler
+        function onResults(results) {
+            // FPS Counter
+            frameCount++;
+            const currentTime = performance.now();
+            if (currentTime - lastTime >= 1000) {
+                fps = frameCount;
+                frameCount = 0;
+                lastTime = currentTime;
+                fpsCounter.textContent = fps;
+            }
+
+            // Clear hand indicator
+            handIndicator.style.display = 'none';
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                handDetected = true;
+                detectionStatus.textContent = 'DETECTED';
+                detectionStatus.style.color = '#00ff88';
+
+                const landmarks = results.multiHandLandmarks[0];
+                const indexFingerTip = landmarks[8]; // Index finger tip
+                const thumbTip = landmarks[4]; // Thumb tip
+
+                // Convert to canvas coordinates
+                const x = indexFingerTip.x * canvas.width;
+                const y = indexFingerTip.y * canvas.height;
+
+                // Show hand indicator at finger tip
+                handIndicator.style.display = 'block';
+                handIndicator.style.left = `${x}px`;
+                handIndicator.style.top = `${y}px`;
+
+                // Calculate distance between index finger and thumb for pinch gesture
+                const distance = Math.sqrt(
+                    Math.pow(indexFingerTip.x - thumbTip.x, 2) + 
+                    Math.pow(indexFingerTip.y - thumbTip.y, 2)
+                );
+
+                // Pinch gesture to toggle drawing (optional)
+                // if (distance < 0.05) {
+                //     toggleDrawing();
+                // }
+
+                if (isDrawing) {
+                    if (lastX !== null && lastY !== null) {
+                        drawLine(lastX, lastY, x, y);
+                    } else {
+                        drawDot(x, y);
+                    }
+                    lastX = x;
+                    lastY = y;
+                } else {
+                    lastX = null;
+                    lastY = null;
+                }
+            } else {
+                handDetected = false;
+                detectionStatus.textContent = 'NOT FOUND';
+                detectionStatus.style.color = '#ff4444';
+                lastX = null;
+                lastY = null;
+            }
+        }
+
+        // Toggle Drawing Mode
+        function toggleDrawing() {
+            isDrawing = !isDrawing;
+            if (isDrawing) {
+                toggleBtn.innerHTML = '<i class="fas fa-paint-brush"></i> Stop Drawing';
+                toggleBtn.classList.add('active');
+                drawingStatus.textContent = 'RUNNING';
+                drawingStatus.style.color = '#00ff88';
+                lastX = null;
+                lastY = null;
+            } else {
+                toggleBtn.innerHTML = '<i class="fas fa-paint-brush"></i> Start Drawing';
+                toggleBtn.classList.remove('active');
+                drawingStatus.textContent = 'STOPPED';
+                drawingStatus.style.color = '#ff4444';
+            }
+        }
+
+        // Clear Canvas
+        function clearCanvas() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        // Toggle Fullscreen
+        function toggleFullscreen() {
+            const elem = document.getElementById('video-container');
+            if (!document.fullscreenElement) {
+                elem.requestFullscreen().catch(err => {
+                    console.log(`Fullscreen error: ${err.message}`);
+                });
+                fullscreenBtn.innerHTML = '<i class="fas fa-compress"></i> Exit Fullscreen';
+            } else {
+                document.exitFullscreen();
+                fullscreenBtn.innerHTML = '<i class="fas fa-expand"></i> Fullscreen';
+            }
+        }
+
+        // Brush Size Control
+        document.addEventListener('keydown', (e) => {
+            if (e.key === '+' || e.key === '=') {
+                brushSize = Math.min(brushSize + 1, 50);
+                brushSizeValue.textContent = `${brushSize}px`;
+            } else if (e.key === '-' || e.key === '_') {
+                brushSize = Math.max(brushSize - 1, 1);
+                brushSizeValue.textContent = `${brushSize}px`;
+            } else if (e.key === ' ') {
+                e.preventDefault();
+                toggleDrawing();
+            } else if (e.key === 'c' || e.key === 'C') {
+                clearCanvas();
+            } else if (e.key === 'f' || e.key === 'F') {
+                toggleFullscreen();
+            }
+        });
+
+        // Event Listeners
+        toggleBtn.addEventListener('click', toggleDrawing);
+        clearBtn.addEventListener('click', clearCanvas);
+        fullscreenBtn.addEventListener('click', toggleFullscreen);
+
+        // Initialize Camera & Start System
+        async function initCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { 
+                        width: 1280, 
+                        height: 720,
+                        facingMode: "user"
+                    } 
+                });
+                video.srcObject = stream;
+                video.onloadedmetadata = () => {
+                    video.play();
+                    setTimeout(() => {
+                        loadingOverlay.style.opacity = '0';
+                        setTimeout(() => {
+                            loadingOverlay.style.display = 'none';
+                        }, 500);
+                    }, 1000);
+                };
+            } catch (error) {
+                console.error("Camera access error:", error);
+                loadingOverlay.innerHTML = `
+                    <i class="fas fa-exclamation-triangle text-red-500 text-4xl mb-4"></i>
+                    <p class="text-white text-lg">Camera Access Denied</p>
+                    <p class="text-gray-400 text-sm mt-2">Please enable camera permissions and reload</p>
+                    <button onclick="location.reload()" class="mt-4 px-6 py-2 bg-blue-600 rounded hover:bg-blue-700">Reload</button>
+                `;
+            }
+        }
+
+        // Start Camera and MediaPipe
+        initCamera();
+
+        const camera = new Camera(video, {
+            onFrame: async () => {
+                await hands.send({ image: video });
+            },
+            width: 1280,
+            height: 720
+        });
+        camera.start();
+
+        // Initial Status
+        setTimeout(() => {
+            if (!handDetected) {
+                detectionStatus.textContent = 'SEARCHING...';
+                detectionStatus.style.color = '#ffaa00';
+            }
+        }, 3000);
+
+        // Instructions
+        console.log(`
+        ================================================
+        AIR DRAWING SYSTEM - CONTROLS
+        ================================================
+        [MOUSE/TOUCH]
+        - Click "Start Drawing" to begin
+        - Move index finger to draw
+        - Click "Clear" to erase all
+        
+        [KEYBOARD SHORTCUTS]
+        - SPACE     : Toggle drawing on/off
+        - C         : Clear canvas
+        - F         : Toggle fullscreen
+        - +/-       : Increase/Decrease brush size
+        - 1-8       : Select color (1=green, 2=pink, 3=blue, etc)
+        
+        [GESTURES]
+        - Show hand to camera
+        - Move index finger to draw (when active)
+        ================================================
+        `);
+    </script>
+</body>
+</html>
